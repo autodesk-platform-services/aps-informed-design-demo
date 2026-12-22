@@ -97,12 +97,10 @@ constructs `fs.Stats`, and the warning does not appear when the same backend run
 outside the `.app`. It also needs Node 22, which is what Electron 43 embeds. There
 is nothing to fix on this side; it will go when Electron updates that patch.
 
-## Frontend: 25 remaining, and why
+## Frontend: Create React App build tooling remains
 
-`npm audit fix` takes the frontend from 49 to 25. What is left splits in two,
-and neither part is a fix we can apply for you:
-
-### 1. Create React App build tooling (24 of them)
+What `npm audit` still reports for the frontend is Create React App tooling, and
+it is not something we can fix for you:
 
 `postcss`, `serialize-javascript`, `webpack-dev-server`, `sockjs`,
 `resolve-url-loader`, `css-minimizer-webpack-plugin`, `uuid`. npm reports the fix
@@ -115,26 +113,24 @@ app. Clearing them for real means migrating off CRA (Vite is the usual
 destination), which is a bigger change than a sample app needs — but it is the
 right move if you are starting from this as a base.
 
-### 2. `xlsx` — a real runtime dependency, no npm fix
+## `xlsx` is installed from the SheetJS CDN
 
-`xlsx` (SheetJS) `^0.18.5` carries a prototype-pollution and a ReDoS advisory,
-and `npm audit` reports `fixAvailable: false`. That is accurate: SheetJS stopped
-publishing to the npm registry at 0.18.5 and now distributes from
-`https://cdn.sheetjs.com/`, so **no registry version fixes this.**
+SheetJS stopped publishing to the npm registry at 0.18.5, which carries a
+prototype-pollution (fixed in 0.19.3) and a ReDoS (fixed in 0.20.2) advisory. No
+registry version fixes either, so `frontend/package.json` points at the vendor's
+own distribution instead:
 
-The options, none of them free:
+```json
+"xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+```
 
-- **Install from the SheetJS CDN** — the vendor's own upgrade path
-  (`"xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"`). Fixes the
-  advisory, but a non-registry URL dependency breaks installs behind a corporate
-  npm mirror or an air-gapped registry.
-- **Replace it** with a maintained library (`exceljs`, `write-excel-file`). This
-  repo uses `xlsx` for both directions — multi-sheet export of variants and mid
-  elements, and parsing an uploaded `.csv`/`.xlsx` for bulk variant creation — so
-  it is a real change across several call sites, not a drop-in.
-- **Accept it**, knowing the reachable path: both advisories require *parsing a
-  malicious spreadsheet*, and the only file parsed is one the signed-in user
-  picks themselves for bulk import.
+Three consequences:
 
-This repo currently accepts it. Decide for your own deployment — if untrusted
-users can upload spreadsheets, decide differently.
+- **npm 12 and later block URL dependencies by default.** `frontend/.npmrc` sets
+  `allow-remote=root`, which allows only URLs declared directly in
+  `frontend/package.json`. Transitive URL dependencies stay blocked.
+- **Installs need access to `cdn.sheetjs.com`.** Behind a corporate npm mirror or
+  an air-gapped registry, download the tarball, commit it to your fork, and point
+  the dependency at it with a `file:` path.
+- **Updates are manual.** The URL pins an exact version, and `npm update` will not
+  move it. Check https://cdn.sheetjs.com/ for new releases.
